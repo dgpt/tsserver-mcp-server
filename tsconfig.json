@@ -7,6 +7,7 @@
     "rootDir": "./src",
     "strict": true,
     "esModuleInterop": true,
+    "types": ["bun"],
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
