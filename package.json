@@ -2,13 +2,13 @@
   "name": "tsserver-mcp-server",
   "module": "src/index.ts",
   "type": "module",
-  "private": true,
+  "description": "TypeScript language intelligence over MCP. Two tools: query + mutate.",
   "bin": {
     "tsserver-mcp-server": "./build/index.js"
   },
   "scripts": {
     "serve": "bun run src/index.ts",
-    "build": "tsc && chmod 755 build/index.js"
+    "build": "tsc"
   },
   "files": [
     "build"

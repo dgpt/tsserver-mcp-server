@@ -1,6 +1,20 @@
 import ts from "typescript";
 import path from "node:path";
 import fs from "node:fs";
+/**
+ * Discover project source files from tsconfig.json.
+ * Returns file list + parsed compilerOptions. Falls back to empty if no tsconfig found.
+ */
+function loadProjectFiles(projectPath) {
+    const configPath = ts.findConfigFile(projectPath, ts.sys.fileExists, "tsconfig.json");
+    if (!configPath)
+        return { fileNames: [], options: {} };
+    const configFile = ts.readConfigFile(configPath, ts.sys.readFile);
+    if (configFile.error)
+        return { fileNames: [], options: {} };
+    const parsed = ts.parseJsonConfigFileContent(configFile.config, ts.sys, path.dirname(configPath));
+    return { fileNames: parsed.fileNames, options: parsed.options };
+}
 function getTypescriptLibPath() {
     try {
         const tsPath = import.meta.resolve("typescript");
@@ -25,8 +39,11 @@ function resolveLibPath(fileName, libPath) {
  * Creates a TypeScript Language Service host (supports in-memory files + project path).
  */
 export function createLanguageServiceHost(options) {
-    const { projectPath, files, compilerOptions = {}, allowProjectFiles = true } = options;
+    const { projectPath, files, compilerOptions = {}, allowProjectFiles = true, extraFileNames = [] } = options;
     const libPath = getTypescriptLibPath();
+    // Load project files from tsconfig so the language service sees the whole project
+    const project = allowProjectFiles ? loadProjectFiles(projectPath) : { fileNames: [], options: {} };
+    const mergedOptions = { ...project.options, ...compilerOptions };
     function readFromDisk(filePath) {
         try {
             const full = path.isAbsolute(filePath) ? filePath : path.join(projectPath, filePath);
@@ -38,16 +55,18 @@ export function createLanguageServiceHost(options) {
             return undefined;
         }
     }
+    // Combine in-memory files with project files (in-memory wins on overlap)
+    const allFileNames = new Set([...files.keys(), ...project.fileNames, ...extraFileNames]);
     return {
         getCompilationSettings() {
             return {
-                ...compilerOptions,
-                allowJs: compilerOptions.allowJs ?? true,
+                ...mergedOptions,
+                allowJs: mergedOptions.allowJs ?? true,
                 noEmit: true,
             };
         },
         getScriptFileNames() {
-            return Array.from(files.keys());
+            return Array.from(allFileNames);
         },
         getScriptVersion(fileName) {
             return "0";
@@ -198,6 +217,69 @@ export function createTsService(options) {
             try {
                 const diag = languageService.getSyntacticDiagnostics(fileName);
                 return { ok: true, data: [...diag] };
+            }
+            catch (e) {
+                return { ok: false, error: e instanceof Error ? e.message : String(e) };
+            }
+        },
+        getImplementationAtPosition(fileName, position) {
+            try {
+                const impls = languageService.getImplementationAtPosition(fileName, position);
+                return { ok: true, data: impls ?? undefined };
+            }
+            catch (e) {
+                return { ok: false, error: e instanceof Error ? e.message : String(e) };
+            }
+        },
+        getRenameInfo(fileName, position) {
+            try {
+                const info = languageService.getRenameInfo(fileName, position, { allowRenameOfImportPath: false });
+                return { ok: true, data: info };
+            }
+            catch (e) {
+                return { ok: false, error: e instanceof Error ? e.message : String(e) };
+            }
+        },
+        findRenameLocations(fileName, position) {
+            try {
+                const locs = languageService.findRenameLocations(fileName, position, false, false, { providePrefixAndSuffixTextForRename: true });
+                return { ok: true, data: locs ?? undefined };
+            }
+            catch (e) {
+                return { ok: false, error: e instanceof Error ? e.message : String(e) };
+            }
+        },
+        getCodeFixesAtPosition(fileName, start, end, errorCodes) {
+            try {
+                const fixes = languageService.getCodeFixesAtPosition(fileName, start, end, errorCodes, {}, {});
+                return { ok: true, data: [...fixes] };
+            }
+            catch (e) {
+                return { ok: false, error: e instanceof Error ? e.message : String(e) };
+            }
+        },
+        getApplicableRefactors(fileName, positionOrRange) {
+            try {
+                const refactors = languageService.getApplicableRefactors(fileName, positionOrRange, undefined);
+                return { ok: true, data: refactors };
+            }
+            catch (e) {
+                return { ok: false, error: e instanceof Error ? e.message : String(e) };
+            }
+        },
+        getEditsForRefactor(fileName, positionOrRange, refactorName, actionName) {
+            try {
+                const edits = languageService.getEditsForRefactor(fileName, {}, positionOrRange, refactorName, actionName, undefined);
+                return { ok: true, data: edits ?? undefined };
+            }
+            catch (e) {
+                return { ok: false, error: e instanceof Error ? e.message : String(e) };
+            }
+        },
+        organizeImports(fileName) {
+            try {
+                const changes = languageService.organizeImports({ type: "file", fileName }, {}, undefined);
+                return { ok: true, data: [...changes] };
             }
             catch (e) {
                 return { ok: false, error: e instanceof Error ? e.message : String(e) };
